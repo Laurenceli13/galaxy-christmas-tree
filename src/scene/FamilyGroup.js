@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 const FRONT = -1;
+const MIN_USER_ZOOM = 0.55;
+const MAX_USER_ZOOM = 1.5;
 
 const smoothstep = (edge0, edge1, value) => {
   const t = THREE.MathUtils.clamp((value - edge0) / (edge1 - edge0), 0, 1);
@@ -19,6 +21,8 @@ export class FamilyGroup {
     this._animated = [];
     this._enabled = true;
     this._reveal = 1;
+    this.userYaw = 0;
+    this.userZoom = 1;
     this._accent = new THREE.Color(theme.accent || '#f8d47b');
     this._reducedMotion =
       typeof window !== 'undefined' &&
@@ -33,6 +37,10 @@ export class FamilyGroup {
     this._initLights();
     this._initBase();
 
+    this.charactersGroup = new THREE.Group();
+    this.charactersGroup.name = 'FamilyCharacters';
+    this.group.add(this.charactersGroup);
+
     this.characters = {
       dad: this._buildDad(),
       mom: this._buildMom(),
@@ -41,7 +49,7 @@ export class FamilyGroup {
     };
 
     for (const character of Object.values(this.characters)) {
-      this.group.add(character.root);
+      this.charactersGroup.add(character.root);
     }
 
     this.group.userData.characterNames = Object.keys(this.characters);
@@ -1240,6 +1248,24 @@ export class FamilyGroup {
     this.group.visible = this._enabled && this._reveal > 0.01;
   }
 
+  rotateBy(deltaYaw) {
+    if (!Number.isFinite(deltaYaw)) return;
+    this.userYaw = THREE.MathUtils.euclideanModulo(
+      this.userYaw + deltaYaw + Math.PI,
+      TAU
+    ) - Math.PI;
+  }
+
+  zoomBy(factor) {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    this.userZoom = THREE.MathUtils.clamp(this.userZoom * factor, MIN_USER_ZOOM, MAX_USER_ZOOM);
+  }
+
+  resetUserTransform() {
+    this.userYaw = 0;
+    this.userZoom = 1;
+  }
+
   update(elapsed, dt, camera, introProgress = 1) {
     const reveal = smoothstep(0.18, 0.86, introProgress);
     this._reveal = reveal;
@@ -1270,7 +1296,8 @@ export class FamilyGroup {
       );
       this.group.rotation.y = Math.atan2(-toCamera.x, -toCamera.z);
     }
-    this.group.scale.setScalar(layoutScale * revealScale);
+    this.charactersGroup.rotation.y = this.userYaw;
+    this.group.scale.setScalar(layoutScale * revealScale * this.userZoom);
 
     const motion = this._reducedMotion ? 0 : 1;
     for (const item of this._animated) {

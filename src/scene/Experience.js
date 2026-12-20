@@ -159,6 +159,7 @@ export class Experience {
     this.dragging = new Map();
     this.lastPinchDist = 0;
     this.pointerDownMeta = null;
+    this._familyGesture = false;
     this._handDetected = false;
     this._handSmoothX = null;
     this._handSmoothY = null;
@@ -503,6 +504,7 @@ export class Experience {
     this.targetYaw = -Math.PI / 2;
     this.targetPitch = 0.36;
     this.targetDistance = this._defaultDistance();
+    this.familyGroup?.resetUserTransform();
     this.setMode('TREE');
   }
 
@@ -521,6 +523,7 @@ export class Experience {
     this.targetYaw = -Math.PI / 2;
     this.targetPitch = 0.36;
     this.targetDistance = baseDist;
+    this.familyGroup?.resetUserTransform();
     this.onIntroStart();
   }
 
@@ -533,6 +536,20 @@ export class Experience {
     const [x, y] = canvasPoint(this.canvas, clientX, clientY);
     this._ndc.x = x / Math.max(1, this.canvas.clientWidth) * 2 - 1;
     this._ndc.y = 1 - y / Math.max(1, this.canvas.clientHeight) * 2;
+  }
+
+  _hitFamilyAtClient(clientX, clientY) {
+    if (
+      !this.familyGroup?.group.visible ||
+      this.mode === 'FOCUS' ||
+      this.photoFireworks?.playing
+    ) {
+      return false;
+    }
+    this._setPointerNDC(clientX, clientY);
+    this.familyGroup.group.updateWorldMatrix(true, true);
+    this._raycaster.setFromCamera(this._ndc, this.camera);
+    return this._raycaster.intersectObject(this.familyGroup.group, true).length > 0;
   }
 
   triggerSparkAtNDC(ndcX, ndcY) {
@@ -930,9 +947,22 @@ export class Experience {
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch (_) {}
+      const isFirstPointer = this.dragging.size === 0;
+      const hitFamily = this._hitFamilyAtClient(e.clientX, e.clientY);
+      if (isFirstPointer) {
+        this._familyGesture = hitFamily;
+      } else if (this.dragging.size === 1 && hitFamily) {
+        this._familyGesture = true;
+      }
       this.dragging.set(e.pointerId, [e.clientX, e.clientY]);
       if (this.dragging.size === 1) {
-        this.pointerDownMeta = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+        this.pointerDownMeta = {
+          x: e.clientX,
+          y: e.clientY,
+          t: performance.now(),
+          moved: false,
+          family: this._familyGesture,
+        };
       } else {
         this.pointerDownMeta = null;
       }
@@ -955,15 +985,23 @@ export class Experience {
       }
 
       if (this.dragging.size === 1) {
-        const yawDir = e.pointerType === 'touch' || this.mobile ? 1 : -1;
-        const rotated = isLandscapeRotated();
-        this.targetYaw += (rotated ? dy : dx) * 0.0065 * yawDir;
-        this.targetPitch = clamp(this.targetPitch + (rotated ? -dx : dy) * 0.0048, -0.08, 1.12);
+        if (this._familyGesture) {
+          this.familyGroup?.rotateBy((isLandscapeRotated() ? dy : dx) * 0.008);
+        } else {
+          const yawDir = e.pointerType === 'touch' || this.mobile ? 1 : -1;
+          const rotated = isLandscapeRotated();
+          this.targetYaw += (rotated ? dy : dx) * 0.0065 * yawDir;
+          this.targetPitch = clamp(this.targetPitch + (rotated ? -dx : dy) * 0.0048, -0.08, 1.12);
+        }
       } else if (this.dragging.size === 2) {
         const pts = [...this.dragging.values()];
         const d = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         if (this.lastPinchDist) {
-          this.targetDistance = clamp(this.targetDistance + (this.lastPinchDist - d) * 0.045, 12, 36);
+          if (this._familyGesture) {
+            this.familyGroup?.zoomBy(d / Math.max(1, this.lastPinchDist));
+          } else {
+            this.targetDistance = clamp(this.targetDistance + (this.lastPinchDist - d) * 0.045, 12, 36);
+          }
         }
         this.lastPinchDist = d;
       }
@@ -971,7 +1009,14 @@ export class Experience {
 
     this._onPointerUp = (e) => {
       const meta = this.pointerDownMeta;
-      if (this.dragging.size === 1 && meta && !meta.moved && performance.now() - meta.t < 320) {
+      const familyTap = Boolean(meta?.family || this._familyGesture);
+      if (
+        this.dragging.size === 1 &&
+        meta &&
+        !meta.moved &&
+        !familyTap &&
+        performance.now() - meta.t < 320
+      ) {
         if (e.type === 'pointerup') this.onCanvasTap();
         let handled = false;
         if (
@@ -994,12 +1039,20 @@ export class Experience {
       }
       this.dragging.delete(e.pointerId);
       if (this.dragging.size < 2) this.lastPinchDist = 0;
-      if (this.dragging.size === 0) this.pointerDownMeta = null;
+      if (this.dragging.size === 0) {
+        this.pointerDownMeta = null;
+        this._familyGesture = false;
+      }
     };
 
     this._onWheel = (e) => {
       e.preventDefault();
-      this.targetDistance = clamp(this.targetDistance + e.deltaY * 0.013, 12, 36);
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (this._hitFamilyAtClient(e.clientX, e.clientY)) {
+        this.familyGroup?.zoomBy(Math.exp(-delta * 0.0012));
+      } else {
+        this.targetDistance = clamp(this.targetDistance + delta * 0.013, 12, 36);
+      }
     };
 
     this.canvas.addEventListener('pointerdown', this._onPointerDown);

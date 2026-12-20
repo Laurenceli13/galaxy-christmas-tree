@@ -430,11 +430,11 @@ export class Controls {
       const compact = this.experience.mobile || this.viewportW <= 820;
       if (compact) {
         this.hintEl.textContent = this.shared
-          ? '单指旋转 · 双指缩放 · 点击撒星光/照片'
-          : '单指旋转 · 双指缩放 · 点击撒星光 · 点击文字改祝福';
+          ? '单指旋转 · 双指缩放 · 人物区可单独调整'
+          : '单指旋转 · 双指缩放 · 人物区拖动/双指单独调整';
       } else {
         this.hintEl.textContent =
-          '拖拽旋转 · 滚轮缩放 · 点击撒星光/照片 · G 抓照片 · Space 暂停 · X 星云';
+          '拖拽旋转 · 滚轮缩放 · 人物区拖动/滚轮单独调整 · G 抓照片 · Space 暂停 · X 星云';
       }
     };
     this._updateHintText();

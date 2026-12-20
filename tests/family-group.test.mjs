@@ -59,3 +59,29 @@ test('family group follows the camera-right anchor and scales for portrait scree
   assert.equal(family.group.visible, false);
   family.dispose();
 });
+
+test('family group supports independent rotation and zoom without changing the scene camera', () => {
+  const family = new FamilyGroup(THEMES.classicEmerald);
+  const camera = new THREE.PerspectiveCamera(47, 1.6, 0.1, 180);
+  camera.position.set(0, 8, -23);
+  camera.lookAt(0, 4.25, 0);
+
+  family.rotateBy(0.65);
+  family.zoomBy(1.35);
+  family.update(1, 0.016, camera, 1);
+
+  assert.ok(Math.abs(family.charactersGroup.rotation.y - 0.65) < 0.001);
+  assert.ok(Math.abs(family.group.scale.x - 1.28 * 1.35) < 0.001);
+  assert.ok(Math.abs(camera.position.x) < 0.001);
+  assert.ok(Math.abs(camera.position.z + 23) < 0.001);
+
+  family.zoomBy(100);
+  assert.equal(family.userZoom, 1.5);
+  family.zoomBy(0.001);
+  assert.equal(family.userZoom, 0.55);
+
+  family.resetUserTransform();
+  assert.equal(family.userYaw, 0);
+  assert.equal(family.userZoom, 1);
+  family.dispose();
+});
